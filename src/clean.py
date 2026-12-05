@@ -445,7 +445,8 @@ match `"Maryam Malik"` in a join, a filter, or a `groupby`.
 **Pattern:**
 
 ```python
-for col in ["customer_name", "city", "category", "product"]:
+for col in ["customer_name", "city", "category", "product",
+            "order_date", "unit_price_pkr"]:
     df[col] = df[col].str.strip()
 ```
 

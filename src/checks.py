@@ -28,8 +28,21 @@ MANIFEST = ROOT / "data" / "defect_manifest.json"
 LOG = ROOT / "outputs" / "cleaning_log.json"
 SUMMARY = ROOT / "outputs" / "summary.json"
 GUIDE = ROOT / "outputs" / "cleaning_guide.md"
-MINI12 = (ROOT.parent / "mini12-statistics-correlation-regression"
-          / "LICENSE")
+
+# The proprietary license text live on GitHub (blob c21c637a, 270 bytes).
+# The check is self-contained on purpose: an earlier version compared
+# against a SIBLING project's LICENSE file, so the suite crashed with
+# FileNotFoundError in any standalone copy of this repo (a fresh clone,
+# a scratch rebuild) and only passed inside the minis/ folder. Never
+# read outside ROOT again. LICENSE itself is NOT pushed — live is
+# already correct; this check only pins the local copy to the same text.
+PROPRIETARY_LICENSE = (
+    "Copyright (c) 2026 Muhammad Hashir. All Rights Reserved.\n"
+    "\n"
+    "This repository is public for viewing only. You may not copy, "
+    "modify, distribute, sell, or use any part of this code, or any "
+    "file in this repository, without the written permission of the "
+    "owner, Muhammad Hashir.\n")
 
 PASSED = 0
 
@@ -242,6 +255,11 @@ check("duplicate copies total PKR 1,058,973", dup_total == 1058973)
 check("bad-quantity rows total PKR -229,994", bad_total == -229994)
 check("money reconciles: raw = clean + dups + bad",
       raw_total == clean_total + dup_total + bad_total)
+check("cells fixed in place total 73 "
+      "(12 whitespace + 10 case + 15 money + 18 dates + 10 nulls "
+      "+ 8 cities)",
+      D["whitespace"] + D["category_case"] + D["money_as_text"]
+      + D["mixed_dates"] + D["null_guises"] + D["city_spellings"] == 73)
 check("clean units total is 358",
       sum(int(r["quantity"]) for r in clean_rows) == 358)
 check("clean average order value is PKR 107,809.29",
@@ -350,6 +368,9 @@ check("README states the data is never real client work",
 check("README contains the clean total", "12,290,259" in readme)
 check("README contains the raw total", "13,119,238" in readme)
 check("README contains the clean row count", "114" in readme)
+check("README states the headline cells/rows/units/AOV figures",
+      "removes 17 rows" in readme and "fixes 73 cells" in readme
+      and "358" in readme and "107,809.29" in readme)
 check("README lists all 10 techniques by name",
       all(t in readme for t in
           ("Strip whitespace", "Standardise case", "Money as text",
@@ -363,9 +384,17 @@ check("data README exists and documents all 10 columns",
               for c in COLUMNS))
 check("requirements.txt names pandas",
       "pandas" in (ROOT / "requirements.txt").read_text().lower())
-check("LICENSE exists and is identical to Mini #12's MIT license",
+check(".gitignore excludes *.db (no ! exception for a .db file)",
+      (ROOT / ".gitignore").exists()
+      and "*.db" in (ROOT / ".gitignore").read_text()
+      and not any(line.strip().startswith("!") and ".db" in line
+                  for line in (ROOT / ".gitignore").read_text()
+                  .splitlines()))
+check("LICENSE exists and is the proprietary license text "
+      "(live blob c21c637a — do not push LICENSE, live is already "
+      "correct)",
       (ROOT / "LICENSE").exists()
-      and (ROOT / "LICENSE").read_bytes() == MINI12.read_bytes())
+      and (ROOT / "LICENSE").read_text() == PROPRIETARY_LICENSE)
 check("guide file exists", GUIDE.exists())
 check("summary file exists", SUMMARY.exists())
 check("cleaning log file exists", LOG.exists())
@@ -388,5 +417,9 @@ check("clean.py is deterministic (clean CSV hash unchanged)",
       sha(CLEAN) == clean_before)
 check("clean.py is deterministic (summary hash unchanged)",
       sha(SUMMARY) == sum_before)
+
+# Floor check — locks the suite size so checks can never silently go
+# missing: this check itself is the 88th, so 87 must already have run.
+check("suite: at least 87 checks ran", PASSED >= 87)
 
 print(f"\n{PASSED} checks passed, 0 failed.")

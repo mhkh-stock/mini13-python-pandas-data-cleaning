@@ -1,0 +1,2 @@
+# No database file is shipped with this pack; keep any local *.db out.
+*.db

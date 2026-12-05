@@ -36,7 +36,7 @@ logged, every rupee reconciled.
 | `data/README.md` | Data dictionary + how each defect was planted + known quirks |
 | `src/generate_data.py` | Regenerates the messy CSV + manifest (seed 137, deterministic) |
 | `src/clean.py` | The 10 pandas cleaning techniques, in order |
-| `src/checks.py` | Checks as code — 84 checks, all passing |
+| `src/checks.py` | Checks as code — 88 checks, all passing |
 | `requirements.txt` | pandas only (`pandas>=2.0,<3`) |
 
 ## Key numbers (real numbers, recomputed from the CSVs)
@@ -54,7 +54,7 @@ logged, every rupee reconciled.
 | Bad-quantity rows removed | PKR −229,994 |
 | Units sold (clean) | 358 |
 | Average order value | PKR 107,809.29 |
-| Checks | 84 passing (`python3 src/checks.py`) |
+| Checks | 88 passing (`python3 src/checks.py`) |
 
 Money reconciliation: PKR 13,119,238 = PKR 12,290,259 + PKR 1,058,973
 + PKR (−229,994). No genuine order's total changed by a single rupee
@@ -107,7 +107,7 @@ value.
 | Raw rows | 131 |
 | Clean rows | 114 |
 | Clean total | PKR 12,290,259 |
-| Checks | 84 passing (`python3 src/checks.py`) |
+| Checks | 88 passing (`python3 src/checks.py`) |
 
 Verification: `python3 src/checks.py` — every defect count is
 re-counted independently from the raw file with the standard library

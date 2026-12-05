@@ -74,7 +74,8 @@ Ten defect types, each on its own rows, so every count is exact
 - **"Unknown" is a label, not data.** 3 names, 4 cities and 3
   categories were missing and are labelled Unknown; exclude those
   rows from any analysis that needs real names or cities.
-- **Junk rows use `"---"` in every field**, so they carry no
+- **Junk rows use `"---"` in every field except `order_id`**
+  (`"TOTAL"`, `"---"`, `"END OF FILE"`), so they carry no
   whitespace, null-guise or money defect — they are purely
   technique 10's problem, and every earlier count is taken over the
   full file without interference.
