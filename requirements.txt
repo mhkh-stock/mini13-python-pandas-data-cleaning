@@ -1,6 +1,5 @@
-# Mini #13 — one dependency: pandas.
-# Everything else (csv, json, re, hashlib, pathlib, subprocess) is the
-# Python standard library. src/checks.py uses the standard library
-# only, so the checks stay independent of the pandas code they verify.
-# Python 3.9+ is enough; tested here with pandas 2.1.4.
-pandas>=2.0,<3
+# Mini #13 — pandas + numpy (clean.py imports both directly).
+# checks.py is standard-library only, so the checks stay independent
+# of the pandas code they verify. Tested on Python 3.12.
+pandas==2.2.3
+numpy==1.26.4

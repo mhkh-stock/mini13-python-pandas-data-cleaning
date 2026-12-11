@@ -35,7 +35,7 @@ LOG = ROOT / "outputs" / "cleaning_log.json"
 SUMMARY = ROOT / "outputs" / "summary.json"
 GUIDE = ROOT / "outputs" / "cleaning_guide.md"
 
-NULL_GUISES = {"", "NA", "null", "N/A"}
+NULL_GUISES = {"", "na", "null", "n/a", "-"}  # compared lower-cased
 TEXT_COLS = ["customer_name", "city", "category", "product"]
 CATEGORIES = {"mobiles": "Mobiles", "laptops": "Laptops",
               "accessories": "Accessories", "audio": "Audio",
@@ -64,15 +64,21 @@ def note(n, **kw):
 def parse_money(value):
     """'Rs. 45,000' / 'Rs.45000' / '45,000' / 'PKR 45,000' -> 45000.
 
-    Junk values such as '---' parse to NaN instead of raising, so the
-    junk rows survive until technique 10 removes them.
+    A leading minus sign is preserved ('Rs. -5,000' -> -5000) and a
+    decimal part must be whole rupees ('45,000.00' -> 45000);
+    '45,000.50' is NaN, never silently 4500050. Junk values such as
+    '---' parse to NaN instead of raising, so the junk rows survive
+    until technique 10 removes them.
     """
     if not isinstance(value, str):
         return np.nan
-    if MONEY_RE.search(value):
-        digits = re.sub(r"[^0-9]", "", value)
-        return int(digits) if digits else np.nan
-    return int(value) if value.strip().isdigit() else np.nan
+    s = value.strip()
+    s = re.sub(r"^(Rs\.?|PKR)\s*", "", s, flags=re.IGNORECASE)
+    s = s.replace(",", "")
+    if not re.fullmatch(r"-?\d+(\.\d+)?", s):
+        return np.nan
+    amount = float(s)
+    return int(amount) if amount == int(amount) else np.nan
 
 
 def parse_date(value):
@@ -120,11 +126,16 @@ def main():
     # that is not a known category (a null guise, a junk value) maps to
     # NaN and is left alone for its own technique to handle.
     mapped = df["category"].str.lower().map(CATEGORIES)
+    # Unknown categories are title-cased, not left in raw case.
+    unknown = mapped.isna() & ~df["category"].str.lower().isin(NULL_GUISES)
+    mapped = mapped.fillna(df["category"].str.title().where(unknown))
     changed = mapped.notna() & (mapped != df["category"])
-    ex_i = changed[changed].index[0]
-    example = {"order_id": df.at[ex_i, "order_id"],
-               "before": df.at[ex_i, "category"],
-               "after": mapped[ex_i]}
+    example = None
+    if changed.any():
+        ex_i = changed[changed].index[0]
+        example = {"order_id": df.at[ex_i, "order_id"],
+                   "before": df.at[ex_i, "category"],
+                   "after": mapped[ex_i]}
     df.loc[changed, "category"] = mapped[changed]
     note("02_category_case", fixed_cells=int(changed.sum()),
          description="lower-case then map to canonical category names",
@@ -132,10 +143,12 @@ def main():
 
     # --- Technique 3: money stored as text -> integer PKR -------------
     money_mask = df["unit_price_pkr"].str.contains(MONEY_RE, regex=True)
-    ex_i = money_mask[money_mask].index[0]
-    example = {"order_id": df.at[ex_i, "order_id"],
-               "before": df.at[ex_i, "unit_price_pkr"],
-               "after": parse_money(df.at[ex_i, "unit_price_pkr"])}
+    example = None
+    if money_mask.any():
+        ex_i = money_mask[money_mask].index[0]
+        example = {"order_id": df.at[ex_i, "order_id"],
+                   "before": df.at[ex_i, "unit_price_pkr"],
+                   "after": parse_money(df.at[ex_i, "unit_price_pkr"])}
     df["unit_price_pkr"] = df["unit_price_pkr"].apply(parse_money)
     df["total_pkr"] = pd.to_numeric(df["total_pkr"], errors="coerce")
     df["quantity"] = pd.to_numeric(df["quantity"], errors="coerce")
@@ -149,10 +162,12 @@ def main():
     parsed = df["order_date"].apply(parse_date)
     was_iso = df["order_date"].str.match(ISO_RE)
     fixed_mask = parsed.notna() & ~was_iso
-    ex_i = fixed_mask[fixed_mask].index[0]
-    example = {"order_id": df.at[ex_i, "order_id"],
-               "before": df.at[ex_i, "order_date"],
-               "after": parsed[ex_i].strftime("%Y-%m-%d")}
+    example = None
+    if fixed_mask.any():
+        ex_i = fixed_mask[fixed_mask].index[0]
+        example = {"order_id": df.at[ex_i, "order_id"],
+                   "before": df.at[ex_i, "order_date"],
+                   "after": parsed[ex_i].strftime("%Y-%m-%d")}
     df["order_date"] = parsed.dt.strftime("%Y-%m-%d")
     note("04_mixed_date_formats", fixed_cells=int(fixed_mask.sum()),
          description="try %Y-%m-%d, %d/%m/%Y, %d-%m-%Y, '%b %d, %Y'; "
@@ -165,7 +180,7 @@ def main():
     # missing name becomes "Unknown Customer", never an invented name.
     filled, examples = {}, None
     for col in ["customer_name", "city", "category"]:
-        mask = df[col].isin(NULL_GUISES)
+        mask = df[col].str.lower().isin(NULL_GUISES)
         filled[col] = int(mask.sum())
         if examples is None and mask.any():
             i = mask[mask].index[0]
@@ -177,6 +192,8 @@ def main():
         df.loc[mask, col] = np.nan
     for col, value in FILL.items():
         df[col] = df[col].fillna(value)
+    df.loc[df["product"].str.lower().isin(NULL_GUISES), "product"] = \
+        "Unknown Product"
     note("05_null_guises", fixed_cells=sum(filled.values()),
          by_column=filled, description="guises -> NaN -> explicit "
          "'Unknown' fill (never an invented value)", example=examples)
@@ -228,10 +245,15 @@ def main():
     # Case-insensitive map: "LHR" and "lahore" both become "Lahore".
     # "Unknown" (from technique 5) is not in the map and stays Unknown.
     mapped = df["city"].str.lower().map(CITY_MAP)
+    # Unknown cities are title-cased, not left in raw case.
+    mapped = mapped.fillna(
+        df["city"].str.title().where(df["city"] != "Unknown"))
     changed = mapped.notna() & (mapped != df["city"])
-    ex_i = changed[changed].index[0]
-    example = {"order_id": df.at[ex_i, "order_id"],
-               "before": df.at[ex_i, "city"], "after": mapped[ex_i]}
+    example = None
+    if changed.any():
+        ex_i = changed[changed].index[0]
+        example = {"order_id": df.at[ex_i, "order_id"],
+                   "before": df.at[ex_i, "city"], "after": mapped[ex_i]}
     df.loc[changed, "city"] = mapped[changed]
     note("08_city_spellings", fixed_cells=int(changed.sum()),
          description="case-insensitive map of abbreviations / "
@@ -266,13 +288,25 @@ def main():
          example={"junk_order_ids": junk_ids})
 
     # --- finalise ------------------------------------------------------
+    def fail(msg):
+        raise SystemExit(f"FAIL: {msg} — no outputs written")
+    if df.empty:
+        fail("no clean rows remain")
+    if df["order_date"].isna().any():
+        fail("a valid order has an unparseable order_date")
+    if not df["order_id"].is_unique:
+        fail("duplicate order_id with differing rows (not exact copies)")
+    for col in ("quantity", "unit_price_pkr", "total_pkr"):
+        if df[col].isna().any():
+            fail(f"{col} is missing on a valid order")
+        if (df[col] % 1 != 0).any():
+            fail(f"{col} has a fractional value")
+    if not (df["total_pkr"] == df["quantity"] * df["unit_price_pkr"]).all():
+        fail("total_pkr != quantity x unit_price_pkr on a valid order")
     df = df.sort_values(["order_date", "order_id"]).reset_index(drop=True)
     df["quantity"] = df["quantity"].astype(int)
     df["unit_price_pkr"] = df["unit_price_pkr"].astype(int)
     df["total_pkr"] = df["total_pkr"].astype(int)
-    assert (df["total_pkr"] == df["quantity"] * df["unit_price_pkr"]).all()
-    assert df["order_id"].is_unique
-    assert df["order_id"].str.match(ORDER_RE).all()
 
     log["row_counts"]["clean_rows"] = len(df)
     log["row_counts"]["removed_total"] = (
@@ -316,7 +350,7 @@ def main():
     summary = {
         "pack": "Mini #13 — Python pandas Data Cleaning Pack",
         "shop": "Noor Electronics (Lahore) — fictional SAMPLE shop",
-        "period": "2026-01 to 2026-06",
+        "period": f"{df['order_date'].min()[:7]} to {df['order_date'].max()[:7]}",
         "seed": 137,
         "status": "SAMPLE data, real pandas cleaning",
         "rows": {"raw_data_rows": log["row_counts"]["raw_data_rows"],
@@ -408,8 +442,8 @@ def main():
     t = log["techniques"]
     guide = f"""# Mini #13 — pandas Data Cleaning Guide (SAMPLE data)
 
-Fictional shop **Noor Electronics (Lahore)**, 120 online orders,
-Jan–Jun 2026. The raw file is deliberately messy: 10 defect types were
+Fictional shop **Noor Electronics (Lahore)**, {log["row_counts"]["raw_data_rows"]} rows in the raw file,
+{summary["period"]}. The raw file is deliberately messy: 10 defect types were
 planted in it (seed 137, see `data/defect_manifest.json`), and this
 guide cleans it with 10 pandas techniques — one per defect — showing
 the problem, the code pattern, a real before/after row, and the exact
@@ -494,14 +528,17 @@ a string, and `pd.to_numeric` alone chokes on `"Rs."` and commas.
 **Pattern:**
 
 ```python
-df["unit_price_pkr"] = df["unit_price_pkr"].apply(
-    lambda s: int(re.sub(r"[^0-9]", "", s)) if re.search(r"Rs|PKR|,", s)
-    else int(s) if s.strip().isdigit() else np.nan)
+def parse_money(s):  # sign preserved; "45,000.50" -> NaN, never 4500050
+    s = re.sub(r"^(Rs\\.?|PKR)\\s*", "", s.strip(), flags=re.I).replace(",", "")
+    if not re.fullmatch(r"-?\\d+(\\.\\d+)?", s):
+        return np.nan
+    amount = float(s)
+    return int(amount) if amount == int(amount) else np.nan
+df["unit_price_pkr"] = df["unit_price_pkr"].apply(parse_money)
 ```
 
-Strip everything that is not a digit, but only from cells that
-actually carry a currency mark or a comma — and let unparseable junk
-become `NaN` instead of crashing the run.
+Strip the currency mark and commas, keep the sign, and let
+unparseable junk become `NaN` instead of crashing the run.
 
 **Before / after:** unit price on
 {t["03_money_as_text"]["example"]["order_id"]}:
@@ -580,7 +617,7 @@ name, never a silently dropped row.
 
 ## Technique 6 — drop exact duplicate rows
 
-**Problem:** 8 orders appear twice — the same order imported twice
+**Problem:** {t["06_exact_duplicates"]["removed_rows"]} orders appear twice — the same order imported twice
 would double-count PKR {fmt(dup_total)} of revenue.
 
 **Pattern:**
@@ -600,7 +637,7 @@ appeared twice; the second copy was dropped.
 
 ## Technique 7 — drop rows with impossible quantities
 
-**Problem:** 6 rows have quantity −2, −1 or 0 — orders that never
+**Problem:** {t["07_bad_quantities"]["removed_rows"]} rows have quantity −2, −1 or 0 — orders that never
 happened, with negative or zero totals. Unlike a misspelled city, a
 negative quantity cannot be repaired: there is no true value to
 recover, so the honest fix is removal, with the removal logged.
@@ -668,7 +705,7 @@ Count the breakdown first (so the mess is documented), then drop the
 column. Dropping is the honest fix when a column has no consistent
 meaning — standardising it would invent meaning it never had.
 
-**Dropped: 1 column** (`notes`, 120 values: {t["09_mixed_type_column"]["breakdown"]["empty"]} empty,
+**Dropped: 1 column** (`notes`, {sum(t["09_mixed_type_column"]["breakdown"].values())} values: {t["09_mixed_type_column"]["breakdown"]["empty"]} empty,
 {t["09_mixed_type_column"]["breakdown"]["text"]} text,
 {t["09_mixed_type_column"]["breakdown"]["numeric"]} numeric,
 {t["09_mixed_type_column"]["breakdown"]["boolean"]} boolean).
@@ -741,8 +778,8 @@ Revenue by city: {", ".join(f"{k} PKR {fmt(v['total_pkr'])} ({v['orders']} order
   defects this pack does not plant (fuzzy duplicates, wrong
   currencies, time zones, encoding errors) — the 10 patterns here are
   the starting set, not the whole job.
-- **"Unknown" is a label, not data.** Three names, four cities and
-  three categories are missing and labelled Unknown; any analysis
+- **"Unknown" is a label, not data.** {t["05_null_guises"]["by_column"]["customer_name"]} names, {t["05_null_guises"]["by_column"]["city"]} cities and
+  {t["05_null_guises"]["by_column"]["category"]} categories are missing and labelled Unknown; any analysis
   that needs real names or cities must exclude those rows, not treat
   "Unknown" as a place.
 """

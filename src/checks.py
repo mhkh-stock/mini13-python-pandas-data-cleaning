@@ -418,8 +418,21 @@ check("clean.py is deterministic (clean CSV hash unchanged)",
 check("clean.py is deterministic (summary hash unchanged)",
       sha(SUMMARY) == sum_before)
 
+# Variant proof: parse_money sign/decimal safety (import without pandas
+# side effects beyond module load; clean.py only defines functions).
+import importlib.util as _ilu
+_spec = _ilu.spec_from_file_location("clean13", ROOT / "src" / "clean.py")
+_cl = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_cl)
+check("variant: parse_money keeps sign, rejects paise",
+      _cl.parse_money("Rs. -5,000") == -5000
+      and _cl.parse_money("45,000.00") == 45000
+      and _cl.parse_money("45,000.50") != 4500050)
+check("variant: requirements pin pandas and numpy",
+      "pandas==" in (ROOT / "requirements.txt").read_text()
+      and "numpy==" in (ROOT / "requirements.txt").read_text())
+
 # Floor check — locks the suite size so checks can never silently go
-# missing: this check itself is the 88th, so 87 must already have run.
-check("suite: at least 87 checks ran", PASSED >= 87)
+# missing: this check itself is the 90th, so 89 must already have run.
+check("suite: at least 89 checks ran", PASSED >= 89)
 
 print(f"\n{PASSED} checks passed, 0 failed.")

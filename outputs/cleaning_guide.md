@@ -1,7 +1,7 @@
 # Mini #13 — pandas Data Cleaning Guide (SAMPLE data)
 
-Fictional shop **Noor Electronics (Lahore)**, 120 online orders,
-Jan–Jun 2026. The raw file is deliberately messy: 10 defect types were
+Fictional shop **Noor Electronics (Lahore)**, 131 rows in the raw file,
+2026-01 to 2026-06. The raw file is deliberately messy: 10 defect types were
 planted in it (seed 137, see `data/defect_manifest.json`), and this
 guide cleans it with 10 pandas techniques — one per defect — showing
 the problem, the code pattern, a real before/after row, and the exact
@@ -86,14 +86,17 @@ a string, and `pd.to_numeric` alone chokes on `"Rs."` and commas.
 **Pattern:**
 
 ```python
-df["unit_price_pkr"] = df["unit_price_pkr"].apply(
-    lambda s: int(re.sub(r"[^0-9]", "", s)) if re.search(r"Rs|PKR|,", s)
-    else int(s) if s.strip().isdigit() else np.nan)
+def parse_money(s):  # sign preserved; "45,000.50" -> NaN, never 4500050
+    s = re.sub(r"^(Rs\.?|PKR)\s*", "", s.strip(), flags=re.I).replace(",", "")
+    if not re.fullmatch(r"-?\d+(\.\d+)?", s):
+        return np.nan
+    amount = float(s)
+    return int(amount) if amount == int(amount) else np.nan
+df["unit_price_pkr"] = df["unit_price_pkr"].apply(parse_money)
 ```
 
-Strip everything that is not a digit, but only from cells that
-actually carry a currency mark or a comma — and let unparseable junk
-become `NaN` instead of crashing the run.
+Strip the currency mark and commas, keep the sign, and let
+unparseable junk become `NaN` instead of crashing the run.
 
 **Before / after:** unit price on
 ORD-1023:
@@ -333,7 +336,7 @@ Revenue by city: Faisalabad PKR 1,027,465 (15 orders), Islamabad PKR 1,475,953 (
   defects this pack does not plant (fuzzy duplicates, wrong
   currencies, time zones, encoding errors) — the 10 patterns here are
   the starting set, not the whole job.
-- **"Unknown" is a label, not data.** Three names, four cities and
-  three categories are missing and labelled Unknown; any analysis
+- **"Unknown" is a label, not data.** 3 names, 4 cities and
+  3 categories are missing and labelled Unknown; any analysis
   that needs real names or cities must exclude those rows, not treat
   "Unknown" as a place.

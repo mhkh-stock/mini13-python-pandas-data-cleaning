@@ -36,8 +36,8 @@ logged, every rupee reconciled.
 | `data/README.md` | Data dictionary + how each defect was planted + known quirks |
 | `src/generate_data.py` | Regenerates the messy CSV + manifest (seed 137, deterministic) |
 | `src/clean.py` | The 10 pandas cleaning techniques, in order |
-| `src/checks.py` | Checks as code — 88 checks, all passing |
-| `requirements.txt` | pandas only (`pandas>=2.0,<3`) |
+| `src/checks.py` | Checks as code — 90 checks, all passing |
+| `requirements.txt` | pandas + numpy, pinned |
 
 ## Key numbers (real numbers, recomputed from the CSVs)
 
